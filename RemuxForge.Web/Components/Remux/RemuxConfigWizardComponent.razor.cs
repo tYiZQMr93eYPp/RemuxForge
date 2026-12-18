@@ -72,6 +72,7 @@ namespace RemuxForge.Web.Components.Remux
         private IEnumerable<string> ProfileNames => AppSettingsService.Instance.Settings.EncodingProfiles.Select(p => p.Name);
         private string GainMode => this.O.AudioPeakNormalize ? "peak" : this.O.AudioFixedGain ? "fixed" : "none";
         private List<RemuxPreset> _presets;
+        private IEnumerable<string> FallbackPresetNames => this._presets.Where(preset => preset.MuxKind == RemuxMuxKind.DeepAnalysis).Select(preset => preset.Name);
         private List<PipelineInitializationIssue> _errors = new List<PipelineInitializationIssue>();
         private string _presetToLoad = "", _presetError = "";
         private int _section;
@@ -149,7 +150,7 @@ namespace RemuxForge.Web.Components.Remux
         {
             "Mode", "SourceFolder", "LanguageFolder", "MatchPattern", "ExplicitTrackSelection", "TargetLanguage", "AudioCodec",
             "KeepSourceAudioLangs", "KeepSourceAudioCodec", "KeepSourceSubtitleLangs", "SubOnly", "AudioOnly", "AudioDelay", "SubtitleDelay",
-            "AnalysisCropSourcePx", "AnalysisCropLanguagePx", "SpeedCorrectionMode", "ManualStretchFactor", "AudioFormat", "AudioProcessingScope",
+            "AnalysisCropSourcePx", "AnalysisCropLanguagePx", "FrameSyncFallbackPresetName", "SpeedCorrectionMode", "ManualStretchFactor", "AudioFormat", "AudioProcessingScope",
             "AudioDownsample24To16", "AudioPeakNormalize", "AudioPeakTargetDb", "AudioFixedGainDb", "AudioSourceFillThresholdMs", "AudioSourceFillLanguage",
             "AudioSourceFillGainDb", "AudioSourceFillStart", "EncodingProfileName", "SubtitleCanvasRewrite", "CopyLangChapters", "DestinationFolder", "Overwrite"
         };
@@ -690,6 +691,7 @@ namespace RemuxForge.Web.Components.Remux
                 ? Join(new[]
                 {
                     this.O.DeepAnalysis ? "Deep Analysis" : "FrameSync",
+                    this.O.FrameSync && !string.IsNullOrEmpty(this.O.FrameSyncFallbackPresetName) ? AppText.T("web.remux.fallbackPreset") + ": " + this.O.FrameSyncFallbackPresetName : "",
                     this.O.SpeedCorrectionMode == Options.SPEED_CORRECTION_MANUAL ? AppText.T("web.remux.label.speed") + " " + SpeedFactorLabel(this.O.ManualStretchFactor) : "",
                     string.IsNullOrEmpty(this.O.AnalysisCropSourcePx) ? "" : AppText.T("web.remux.label.cropSource") + " " + this.O.AnalysisCropSourcePx,
                     string.IsNullOrEmpty(this.O.AnalysisCropLanguagePx) ? "" : AppText.T("web.remux.label.cropLang") + " " + this.O.AnalysisCropLanguagePx

@@ -206,13 +206,17 @@ namespace RemuxForge.Core.Analysis.FrameSync
 
                 FrameSyncCandidate initial = this.ResolveInitial(sourceFile, languageFile, durationMs, result, timing, out bool initialFromAudio);
                 if (initial == null)
+                {
+                    result.CanFallback = true;
                     return int.MinValue;
+                }
 
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Success, AppText.F("framesync.match.initialOffset", Utils.FormatDelay(initial.OffsetMs), initial.StrongPairCount, initial.ProcessedPairCount));
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Phase, AppText.F("framesync.match.checkpointPhase", this._vsConfig.NumCheckPoints));
                 ConsoleHelper.Progress(LogSection.FrameSync, 58, AppText.T("framesync.match.checkpointProgress"));
                 this.ResolveCheckpoints(sourceFile, languageFile, durationMs, initial, result, timing);
                 int finalOffset = this.FinalizeOffset(initial, result);
+                result.CanFallback = finalOffset == int.MinValue;
                 if (finalOffset != int.MinValue || !initialFromAudio)
                     return finalOffset;
 
@@ -232,10 +236,13 @@ namespace RemuxForge.Core.Analysis.FrameSync
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Phase, AppText.F("framesync.match.checkpointPhase", this._vsConfig.NumCheckPoints));
                 ConsoleHelper.Progress(LogSection.FrameSync, 58, AppText.T("framesync.match.checkpointProgress"));
                 this.ResolveCheckpoints(sourceFile, languageFile, durationMs, visualInitial, result, timing);
-                return this.FinalizeOffset(visualInitial, result);
+                int visualOffset = this.FinalizeOffset(visualInitial, result);
+                result.CanFallback = visualOffset == int.MinValue;
+                return visualOffset;
             }
             catch (Exception ex)
             {
+                result.CanFallback = false;
                 result.FailureReason = AppText.F("framesync.match.failed", ex.Message);
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Error, result.FailureReason);
                 return int.MinValue;

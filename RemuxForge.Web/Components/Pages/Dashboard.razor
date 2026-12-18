@@ -19,7 +19,7 @@ else if (_showEditMapEditor && _editMapRecord != null)
     <EditMapEditorPageComponent RecordIndex="@_editMapRecordIndex"
                                  Record="@_editMapRecord"
                                  CurrentOptions="@Orchestrator.CurrentOptions"
-                                 VerificationOnly="@(Orchestrator.CurrentOptions != null && Orchestrator.CurrentOptions.FrameSync && !Orchestrator.CurrentOptions.DeepAnalysis)"
+                                 VerificationOnly="@EditMapVerificationOnly"
                                  OnClose="CloseEditMapEditor"
                                  OnApply="ApplyEditMap" />
 }

@@ -195,6 +195,12 @@
                         else
                         {
                             <RadzenText>@AppText.T(O.DeepAnalysis ? "web.remux.deepDescription" : "web.remux.frameDescription")</RadzenText>
+                            @if (O.FrameSync)
+                            {
+                                <RemuxFieldComponent Label="@AppText.T("web.remux.fallbackPreset")" Field="FrameSyncFallbackPresetName" HelpKey="fallbackPreset">
+                                    <RadzenDropDown TValue="string" Name="FrameSyncFallbackPresetName" Data="@FallbackPresetNames" Value="@(string.IsNullOrEmpty(O.FrameSyncFallbackPresetName) ? null : O.FrameSyncFallbackPresetName)" Change="@(v => Edit(() => O.FrameSyncFallbackPresetName = (string)v ?? ""))" AllowClear="true" Placeholder="@AppText.T("web.common.none")" Disabled="@EditingLocked" Style="width:100%" />
+                                </RemuxFieldComponent>
+                            }
                             <RemuxFieldComponent Label="@AppText.T("web.remux.label.speed")" Field="SpeedCorrectionMode" Component="SpeedCorrectionMode" HelpKey="speed">
                                 <RadzenDropDown TValue="string" Name="SpeedCorrectionMode" Data="@SpeedFactors" Value="@SpeedValue" Change="ChangeSpeedFactor" Disabled="@EditingLocked" Style="width:100%">
                                     <Template Context="factor">@SpeedFactorLabel((string)factor)</Template>
