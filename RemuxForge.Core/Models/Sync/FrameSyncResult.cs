@@ -33,6 +33,8 @@ namespace RemuxForge.Core.Models
         /// </summary>
         public bool Success { get; set; }
 
+        public bool CanFallback { get; set; }
+
         /// <summary>
         /// Offset finale da applicare in millisecondi
         /// </summary>

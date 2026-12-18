@@ -206,6 +206,11 @@
     [Parameter] public Options CurrentOptions { get; set; }
 
     /// <summary>
+    /// Opzioni effettive del record: usa il fallback applicato quando presente
+    /// </summary>
+    private Options EffectiveOptions => this.Record?.AppliedFallbackOptions ?? this.CurrentOptions;
+
+    /// <summary>
     /// Mostra soltanto gli strumenti di verifica del delay FrameSync
     /// </summary>
     [Parameter] public bool VerificationOnly { get; set; }
@@ -424,7 +429,7 @@
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
-        this._openedPreviewSignature = MergeOrchestrator.GetEditMapPreviewSignature(this.Record, this.CurrentOptions);
+        this._openedPreviewSignature = MergeOrchestrator.GetEditMapPreviewSignature(this.Record, this.EffectiveOptions);
         this.Orchestrator.OnRecordsChanged += this.HandleMediaSelectionChanged;
         this.ContextMenuService.OnClose += this.HandleContextMenuClosed;
         this._workingMap = EditMapTimelineHelper.Clone(this.Record != null ? this.Record.DeepAnalysisMap : null);
@@ -1004,7 +1009,7 @@
     /// </summary>
     /// <param name="operation">Operazione da valutare</param>
     /// <returns>True quando il planner audio la riempirebbe con audio Source</returns>
-    private bool ShouldSourceFillOperation(EditOperation operation) => AudioProcessingPlanner.IsSourceFilledOperation(operation, this.CurrentOptions, this._projection != null ? this._projection.StretchRatio : 1.0);
+    private bool ShouldSourceFillOperation(EditOperation operation) => AudioProcessingPlanner.IsSourceFilledOperation(operation, this.EffectiveOptions, this._projection != null ? this._projection.StretchRatio : 1.0);
 
     /// <summary>
     /// Dà il gain source fill configurato a un Insert che entra nel riempimento senza un gain proprio
@@ -1014,7 +1019,7 @@
     private void ApplySourceFillGain(EditOperation operation, bool wasSourceFilled)
     {
         if (!wasSourceFilled && operation.GainDb == 0.0 && this.ShouldSourceFillOperation(operation))
-            operation.GainDb = this.CurrentOptions.AudioSourceFillGainDb;
+            operation.GainDb = this.EffectiveOptions.AudioSourceFillGainDb;
     }
 
     /// <summary>

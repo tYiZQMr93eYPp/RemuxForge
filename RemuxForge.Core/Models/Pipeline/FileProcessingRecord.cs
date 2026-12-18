@@ -96,6 +96,8 @@ namespace RemuxForge.Core.Models
         /// </summary>
         public void ResetDerivedState()
         {
+            this.AppliedFallbackOptions = null;
+            this.FallbackPresetName = "";
             this.SourceAudioLangs.Clear();
             this.SourceSubLangs.Clear();
             this.LangAudioLangs.Clear();
@@ -343,6 +345,11 @@ namespace RemuxForge.Core.Models
         /// Stopwatch timestamp taken when the current analysis started, zero when no analysis is running
         /// </summary>
         public long AnalysisStartTimestamp { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Options AppliedFallbackOptions { get; set; }
+
+        public string FallbackPresetName { get; set; } = "";
 
         /// <summary>
         /// Indica se l'elaborazione è stata completata con successo

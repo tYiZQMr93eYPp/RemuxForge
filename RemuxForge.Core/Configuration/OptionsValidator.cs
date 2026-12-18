@@ -81,6 +81,21 @@ namespace RemuxForge.Core.Configuration
                 result.AddError(AppText.T("validation.frameSyncDeepExclusive"), nameof(Options.FrameSync), "Synchronization");
             }
 
+            if (!string.IsNullOrWhiteSpace(options.FrameSyncFallbackPresetName))
+            {
+                try
+                {
+                    Options fallback = FrameSyncFallbackPresetResolver.Resolve(options, AppSettingsService.Instance.GetRemuxPresets());
+                    OptionsValidationResult fallbackValidation = Validate(fallback, requireSourceFolder, false, hasSelectedLangAudio);
+                    foreach (string error in fallbackValidation.Errors)
+                        result.AddError(AppText.F("framesync.fallback.invalidConfiguration", options.FrameSyncFallbackPresetName, error), nameof(Options.FrameSyncFallbackPresetName), "Synchronization");
+                }
+                catch (InvalidOperationException ex)
+                {
+                    result.AddError(ex.Message, nameof(Options.FrameSyncFallbackPresetName), "Synchronization");
+                }
+            }
+
             if (options.ExplicitTrackSelection == null && options.SubOnly && options.AudioOnly)
             {
                 result.AddError(AppText.T("validation.subOnlyAudioOnlyExclusive"), nameof(Options.SubOnly), "Tracks");

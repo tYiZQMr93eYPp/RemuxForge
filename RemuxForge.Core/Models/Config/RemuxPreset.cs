@@ -9,6 +9,7 @@ namespace RemuxForge.Core.Models
     {
         public string Name { get; set; } = "";
         public RemuxMuxKind MuxKind { get; set; }
+        public string FrameSyncFallbackPresetName { get; set; } = "";
         public bool Recursive { get; set; } = true;
         public string MatchPattern { get; set; } = @"S(\d+)E(\d+)";
         public List<string> TargetLanguage { get; set; } = new List<string>();
@@ -41,6 +42,30 @@ namespace RemuxForge.Core.Models
         public bool AudioSourceFillInsertSilence { get; set; }
         public double AudioSourceFillGainDb { get; set; }
         public string EncodingProfileName { get; set; } = "";
+
+        public Options CreateOptions()
+        {
+            RemuxPreset preset = this.Clone();
+            return new Options
+            {
+                Mode = Options.MODE_REMUX, FrameSync = preset.MuxKind == RemuxMuxKind.DelayCorrection, DeepAnalysis = preset.MuxKind == RemuxMuxKind.DeepAnalysis,
+                FrameSyncFallbackPresetName = preset.MuxKind == RemuxMuxKind.DelayCorrection ? preset.FrameSyncFallbackPresetName ?? "" : "",
+                Recursive = preset.Recursive, MatchPattern = preset.MatchPattern ?? "",
+                PreferEnglishSourceAudio = preset.PreferEnglishSourceAudio,
+                TargetLanguage = preset.TargetLanguage, AudioCodec = preset.AudioCodec, KeepSourceAudioLangs = preset.KeepSourceAudioLangs,
+                KeepSourceAudioCodec = preset.KeepSourceAudioCodec, KeepSourceSubtitleLangs = preset.KeepSourceSubtitleLangs,
+                SubOnly = preset.SubOnly, AudioOnly = preset.AudioOnly, SpeedCorrectionMode = preset.SpeedCorrectionMode ?? "",
+                ManualStretchFactor = preset.ManualStretchFactor ?? "", AudioDelay = preset.AudioDelay, SubtitleDelay = preset.SubtitleDelay,
+                AnalysisCropSourcePx = preset.AnalysisCropSourcePx ?? "", AnalysisCropLanguagePx = preset.AnalysisCropLanguagePx ?? "",
+                SubtitleCanvasRewrite = preset.SubtitleCanvasRewrite, CopyLangChapters = preset.CopyLangChapters, AudioFormat = preset.AudioFormat ?? "", AudioProcessingScope = preset.AudioProcessingScope ?? "",
+                AudioDownsample24To16 = preset.AudioDownsample24To16, AudioPeakNormalize = preset.AudioPeakNormalize, AudioPeakTargetDb = preset.AudioPeakTargetDb,
+                AudioFixedGain = preset.AudioFixedGain, AudioFixedGainDb = preset.AudioFixedGainDb,
+                AudioSourceFillThresholdMs = preset.AudioSourceFillThresholdMs, AudioSourceFillLanguage = preset.AudioSourceFillLanguage ?? "",
+                AudioSourceFillStart = preset.AudioSourceFillStart, AudioSourceFillEnd = preset.AudioSourceFillEnd,
+                AudioSourceFillInsertSilence = preset.AudioSourceFillInsertSilence, AudioSourceFillGainDb = preset.AudioSourceFillGainDb,
+                EncodingProfileName = preset.EncodingProfileName ?? ""
+            };
+        }
 
         public RemuxPreset Clone()
         {

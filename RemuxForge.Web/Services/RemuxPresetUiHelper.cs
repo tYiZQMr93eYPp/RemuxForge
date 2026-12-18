@@ -11,6 +11,7 @@ namespace RemuxForge.Web.Services
             return new RemuxPreset
             {
                 Name = name, MuxKind = kind,
+                FrameSyncFallbackPresetName = kind == RemuxMuxKind.DelayCorrection ? o.FrameSyncFallbackPresetName : "",
                 Recursive = o.Recursive, MatchPattern = o.MatchPattern,
                 PreferEnglishSourceAudio = o.PreferEnglishSourceAudio,
                 TargetLanguage = new List<string>(o.TargetLanguage), AudioCodec = new List<string>(o.AudioCodec),
@@ -31,25 +32,7 @@ namespace RemuxForge.Web.Services
 
         public static Options Restore(RemuxPreset preset)
         {
-            RemuxPreset p = preset.Clone();
-            return new Options
-            {
-                Mode = Options.MODE_REMUX, FrameSync = p.MuxKind == RemuxMuxKind.DelayCorrection, DeepAnalysis = p.MuxKind == RemuxMuxKind.DeepAnalysis,
-                Recursive = p.Recursive, MatchPattern = p.MatchPattern ?? "",
-                PreferEnglishSourceAudio = p.PreferEnglishSourceAudio,
-                TargetLanguage = p.TargetLanguage, AudioCodec = p.AudioCodec, KeepSourceAudioLangs = p.KeepSourceAudioLangs,
-                KeepSourceAudioCodec = p.KeepSourceAudioCodec, KeepSourceSubtitleLangs = p.KeepSourceSubtitleLangs,
-                SubOnly = p.SubOnly, AudioOnly = p.AudioOnly, SpeedCorrectionMode = p.SpeedCorrectionMode ?? "",
-                ManualStretchFactor = p.ManualStretchFactor ?? "", AudioDelay = p.AudioDelay, SubtitleDelay = p.SubtitleDelay,
-                AnalysisCropSourcePx = p.AnalysisCropSourcePx ?? "", AnalysisCropLanguagePx = p.AnalysisCropLanguagePx ?? "",
-                SubtitleCanvasRewrite = p.SubtitleCanvasRewrite, CopyLangChapters = p.CopyLangChapters, AudioFormat = p.AudioFormat ?? "", AudioProcessingScope = p.AudioProcessingScope ?? "",
-                AudioDownsample24To16 = p.AudioDownsample24To16, AudioPeakNormalize = p.AudioPeakNormalize, AudioPeakTargetDb = p.AudioPeakTargetDb,
-                AudioFixedGain = p.AudioFixedGain, AudioFixedGainDb = p.AudioFixedGainDb,
-                AudioSourceFillThresholdMs = p.AudioSourceFillThresholdMs, AudioSourceFillLanguage = p.AudioSourceFillLanguage ?? "",
-                AudioSourceFillStart = p.AudioSourceFillStart, AudioSourceFillEnd = p.AudioSourceFillEnd,
-                AudioSourceFillInsertSilence = p.AudioSourceFillInsertSilence, AudioSourceFillGainDb = p.AudioSourceFillGainDb,
-                EncodingProfileName = p.EncodingProfileName ?? ""
-            };
+            return preset.CreateOptions();
         }
 
         public static Options CloneOptions(Options options, RemuxMuxKind kind)

@@ -180,6 +180,8 @@ namespace RemuxForge.Web.Services
                 ProcessingPipeline candidate = null;
                 PipelineInitializationResult initialization = null;
                 List<FileProcessingRecord> prepared;
+                ProcessingPipeline previousPipeline = null;
+                List<FileProcessingRecord> previousRecords = null;
                 Options previous;
                 int scannedCount;
                 bool scan;
@@ -206,6 +208,7 @@ namespace RemuxForge.Web.Services
                         lock (this.StateLock)
                         {
                             previous = this._options;
+                            previousPipeline = this._pipeline;
                             HashSet<string> currentPairs = new HashSet<string>(this._records.Select(record =>
                                 RemuxPairTrackSelection.CreatePairKey(record.SourceFilePath, record.LangFilePath)), StringComparer.Ordinal);
                             bool inventoryChanged = snapshot.Pairs.Count != this._scannedFileCount ||
@@ -216,7 +219,13 @@ namespace RemuxForge.Web.Services
                             renderChanged = !analysisChanged && this.RenderOptionsChanged(previous, options);
                             scannedCount = this._scannedFileCount;
                             // Pattern locale: liste/piano/EditMap detached; diagnostiche non modificate dalla preparazione.
-                            prepared = scan ? new List<FileProcessingRecord>() : this._records.Select(this.CloneRecord).ToList();
+                            if (scan)
+                                prepared = new List<FileProcessingRecord>();
+                            else
+                            {
+                                previousRecords = new List<FileProcessingRecord>(this._records);
+                                prepared = this._records.Select(this.CloneRecord).ToList();
+                            }
                         }
                         if (scan)
                         {
@@ -248,6 +257,16 @@ namespace RemuxForge.Web.Services
                                 record.ResetDerivedState();
                                 record.Status = FileStatus.Pending;
                                 resetCount++;
+                            }
+                        }
+                        if (previousRecords != null)
+                        {
+                            for (int i = 0; i < prepared.Count; i++)
+                            {
+                                if (prepared[i].AppliedFallbackOptions == null)
+                                    candidate.RemoveFallbackAssociation(prepared[i]);
+                                else
+                                    candidate.RefreshFallbackAssociation(previousPipeline, previousRecords[i], prepared[i]);
                             }
                         }
                         candidate.ApplyTrackSelections(prepared);
@@ -911,6 +930,7 @@ namespace RemuxForge.Web.Services
                 }
 
                 FileProcessingRecord updated = this.CloneRecord(original);
+                this._pipeline.CopyFallbackAssociation(original, updated);
                 updated.DeepAnalysisMap = EditMapTimelineHelper.Clone(projection.Map);
                 updated.DeepAnalysisApplied = true;
                 updated.DeepAnalysisMapManuallyEdited = true;
@@ -919,10 +939,19 @@ namespace RemuxForge.Web.Services
                 updated.SyncOffsetMs = projection.Map.InitialDelayMs;
                 updated.Status = FileStatus.Analyzed;
                 updated.ErrorMessage = "";
-                this._pipeline.RecalculateDelays(updated);
-                this._pipeline.BuildMergeCommand(updated);
+                try
+                {
+                    this._pipeline.RecalculateDelays(updated);
+                    this._pipeline.BuildMergeCommand(updated);
+                }
+                catch
+                {
+                    this._pipeline.RemoveFallbackAssociation(updated);
+                    throw;
+                }
                 if (updated.Status != FileStatus.Analyzed)
                 {
+                    this._pipeline.RemoveFallbackAssociation(updated);
                     errorMessage = !string.IsNullOrEmpty(updated.ErrorMessage) ? updated.ErrorMessage : AppText.T("web.editMap.rebuildFailed");
                     return false;
                 }
@@ -931,11 +960,13 @@ namespace RemuxForge.Web.Services
                 {
                     if (index < 0 || index >= this._records.Count || !object.ReferenceEquals(this._records[index], original))
                     {
+                        this._pipeline.RemoveFallbackAssociation(updated);
                         errorMessage = AppText.T("web.editMap.changedWhileApplying");
                         return false;
                     }
                     this._records[index] = updated;
                 }
+                this._pipeline.RemoveFallbackAssociation(original);
 
                 this.AppendLog(AppText.F("web.editMap.appliedLog", updated.EpisodeId, updated.DeepAnalysisMap.Operations.Count));
                 this.NotifyRecordsChanged();
@@ -1262,6 +1293,7 @@ namespace RemuxForge.Web.Services
             if (NeedsMerge(previousOptions) != NeedsMerge(newOptions) ||
                 previousOptions.FrameSync != newOptions.FrameSync ||
                 previousOptions.DeepAnalysis != newOptions.DeepAnalysis ||
+                !string.Equals(previousOptions.FrameSyncFallbackPresetName, newOptions.FrameSyncFallbackPresetName, StringComparison.Ordinal) ||
                 !string.Equals(previousOptions.SpeedCorrectionMode, newOptions.SpeedCorrectionMode, StringComparison.Ordinal) ||
                 !string.Equals(previousOptions.ManualStretchFactor, newOptions.ManualStretchFactor, StringComparison.Ordinal) ||
                 !string.Equals(previousOptions.AnalysisCropSourcePx, newOptions.AnalysisCropSourcePx, StringComparison.Ordinal) ||
@@ -1344,6 +1376,7 @@ namespace RemuxForge.Web.Services
         /// materializzati nel piano (formato, scope, flag e gain). Nessun probe o fallback di tracce.</summary>
         public static string GetEditMapPreviewSignature(FileProcessingRecord record, Options options)
         {
+            options = record?.AppliedFallbackOptions ?? options;
             return JsonSerializer.Serialize(new
             {
                 record?.AudioProcessingPreview,
@@ -1559,6 +1592,8 @@ namespace RemuxForge.Web.Services
             result.DeepAnalysisMapManuallyEdited = record.DeepAnalysisMapManuallyEdited;
             result.DeepAnalysisResult = record.DeepAnalysisResult;
             result.DeepAnalysisDiagnosticsPath = record.DeepAnalysisDiagnosticsPath;
+            result.AppliedFallbackOptions = record.AppliedFallbackOptions;
+            result.FallbackPresetName = record.FallbackPresetName;
             result.AudioProcessingPreview = this.CloneAudioProcessingPlan(record.AudioProcessingPreview);
             result.CopyTrackSelectionStateFrom(record);
 

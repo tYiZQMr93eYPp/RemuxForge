@@ -250,6 +250,18 @@ namespace RemuxForge.Web.Components.Pages
         private int _editMapRecordIndex;
 
         /// <summary>
+        /// L'editor EditMap mostra soltanto verifica quando le opzioni effettive del record usano FrameSync
+        /// </summary>
+        private bool EditMapVerificationOnly
+        {
+            get
+            {
+                Options options = this._editMapRecord?.AppliedFallbackOptions ?? this.Orchestrator.CurrentOptions;
+                return options != null && options.FrameSync && !options.DeepAnalysis;
+            }
+        }
+
+        /// <summary>
         /// Flag: mostra dialog profili encoding
         /// </summary>
         private bool _showEncodingProfiles;
@@ -3078,7 +3090,8 @@ namespace RemuxForge.Web.Components.Pages
             FileProcessingRecord record = this._records[index];
             if (record == null || string.IsNullOrEmpty(record.SourceFilePath) || string.IsNullOrEmpty(record.LangFilePath))
                 return;
-            if (this.Orchestrator.CurrentOptions != null && this.Orchestrator.CurrentOptions.FrameSync && !this.Orchestrator.CurrentOptions.DeepAnalysis &&
+            Options effectiveOptions = record.AppliedFallbackOptions ?? this.Orchestrator.CurrentOptions;
+            if (effectiveOptions != null && effectiveOptions.FrameSync && !effectiveOptions.DeepAnalysis &&
                 (record.FrameSyncResult == null || !record.FrameSyncResult.Success))
                 return;
 
