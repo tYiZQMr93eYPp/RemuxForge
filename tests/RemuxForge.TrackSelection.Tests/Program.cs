@@ -264,5 +264,12 @@ Check("EditMap preview signature uses applied fallback options",
     MergeOrchestrator.GetEditMapPreviewSignature(fallbackPreviewRecord, primaryPreviewOptions) ==
     MergeOrchestrator.GetEditMapPreviewSignature(new FileProcessingRecord(), fallbackPreviewOptions));
 Check("FrameSync fallback eligibility defaults off", !new FrameSyncResult().CanFallback);
+Check("combined action accepts pending, error and analyzed records",
+    new[] { FileStatus.Pending, FileStatus.Error, FileStatus.Analyzed }
+        .All(status => MergeOrchestrator.IsEligibleForAnalyzeAndProcess(new FileProcessingRecord { Status = status })));
+Check("combined action ignores skipped, running, encoding and done records",
+    new[] { FileStatus.Skipped, FileStatus.Analyzing, FileStatus.Processing, FileStatus.Encoding, FileStatus.Done }
+        .All(status => !MergeOrchestrator.IsEligibleForAnalyzeAndProcess(new FileProcessingRecord { Status = status })) &&
+    !MergeOrchestrator.IsEligibleForAnalyzeAndProcess(null));
 try { Directory.Delete(fallbackTestDataDir, true); } catch { }
 Console.WriteLine($"{passed} checks passed.");

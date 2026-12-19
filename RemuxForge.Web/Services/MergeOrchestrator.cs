@@ -803,6 +803,211 @@ namespace RemuxForge.Web.Services
         }
 
         /// <summary>
+        /// Analizza e processa un singolo episodio in background
+        /// </summary>
+        /// <param name="index">Indice del record nella lista</param>
+        public void AnalyzeAndMergeFile(int index)
+        {
+            FileProcessingRecord record = this.GetRecord(index);
+
+            if (record == null)
+            {
+                return;
+            }
+
+            this.TryRunExclusive(() =>
+            {
+                try
+                {
+                    this.BeginProgress(AppText.T("web.progress.analyzeAndProcessEpisode"), 1, false);
+
+                    try
+                    {
+                        bool stopped = this.AnalyzeAndMergeRecord(record, 1, 0);
+                        this.UpdateProgress(record.SourceFileName, 1, 1, 100, AppText.T("web.progress.completed"), false, false);
+                        if (stopped || this.IsStopRequested())
+                        {
+                            this.AppendLog(AppText.T("web.merge.analyzeAndProcessStopped"));
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                        }
+                        else
+                        {
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessCompleted"));
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        this.AppendLog(AppText.T("web.merge.analyzeAndProcessStopped"));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                    }
+                    catch (Exception ex)
+                    {
+                        this.AppendLog(AppText.F("web.merge.analyzeAndProcessError", ex.Message));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessError"));
+                    }
+                }
+                finally
+                {
+                    this.SetBusy(false);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Analizza e processa una selezione di episodi in background
+        /// </summary>
+        /// <param name="indices">Indici dei record da analizzare e processare</param>
+        public void AnalyzeAndMergeFiles(List<int> indices)
+        {
+            List<FileProcessingRecord> selected = this.GetRecordsByIndices(indices);
+
+            if (selected.Count == 0)
+            {
+                return;
+            }
+
+            this.TryRunExclusive(() =>
+            {
+                try
+                {
+                    bool stopped = false;
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
+                    this.BeginProgress(AppText.T("web.progress.analyzeAndProcessSelection"), selected.Count, false);
+
+                    try
+                    {
+                        for (int i = 0; i < selected.Count; i++)
+                        {
+                            if (this.IsStopRequested())
+                            {
+                                stopped = true;
+                                break;
+                            }
+
+                            stopped = this.AnalyzeAndMergeRecord(selected[i], i + 1, i);
+                            this.UpdateProgress(selected[i].SourceFileName, i + 1, stopped ? i : i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                            if (stopped)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (stopped || this.IsStopRequested())
+                        {
+                            this.AppendLog(AppText.T("web.merge.analyzeAndProcessSelectionStopped"));
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                        }
+                        else
+                        {
+                            this.AppendLog(AppText.F("web.merge.analyzeAndProcessSelectionTime", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessSelectionCompleted"));
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        this.AppendLog(AppText.T("web.merge.analyzeAndProcessSelectionStopped"));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                    }
+                    catch (Exception ex)
+                    {
+                        this.AppendLog(AppText.F("web.merge.analyzeAndProcessSelectionError", ex.Message));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessSelectionError"));
+                    }
+                }
+                finally
+                {
+                    this.SetBusy(false);
+                }
+            });
+        }
+
+        /// <summary>
+        /// True se il record è candidato all'azione combinata: da analizzare o già analizzato da processare
+        /// </summary>
+        /// <param name="record">Record da valutare</param>
+        /// <returns>True se il record può essere analizzato e/o processato</returns>
+        public static bool IsEligibleForAnalyzeAndProcess(FileProcessingRecord record)
+        {
+            return record != null &&
+                (record.Status == FileStatus.Pending || record.Status == FileStatus.Error || record.Status == FileStatus.Analyzed);
+        }
+
+        /// <summary>
+        /// Analizza e processa tutti gli episodi pendenti, in errore o analizzati in background
+        /// </summary>
+        public void AnalyzeAndMergeAll()
+        {
+            this.TryRunExclusive(() =>
+            {
+                try
+                {
+                    List<FileProcessingRecord> snapshot;
+                    List<FileProcessingRecord> eligible = new List<FileProcessingRecord>();
+                    bool stopped = false;
+                    lock (this.StateLock)
+                    {
+                        snapshot = new List<FileProcessingRecord>(this._records);
+                    }
+
+                    for (int i = 0; i < snapshot.Count; i++)
+                    {
+                        if (IsEligibleForAnalyzeAndProcess(snapshot[i]))
+                        {
+                            eligible.Add(snapshot[i]);
+                        }
+                    }
+
+                    this.BeginProgress(AppText.T("web.progress.analyzeAndProcessBatch"), eligible.Count, false);
+                    System.Diagnostics.Stopwatch batchStopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+                    try
+                    {
+                        for (int i = 0; i < eligible.Count; i++)
+                        {
+                            if (this.IsStopRequested())
+                            {
+                                stopped = true;
+                                break;
+                            }
+
+                            stopped = this.AnalyzeAndMergeRecord(eligible[i], i + 1, i);
+                            this.UpdateProgress(eligible[i].SourceFileName, i + 1, stopped ? i : i + 1, 100, AppText.T("web.progress.completed"), false, false);
+                            if (stopped)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (stopped || this.IsStopRequested())
+                        {
+                            this.AppendLog(AppText.T("web.merge.analyzeAndProcessBatchStopped"));
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                        }
+                        else
+                        {
+                            this.AppendLog(AppText.F("web.merge.analyzeAndProcessBatchTime", Utils.FormatDuration(batchStopwatch.ElapsedMilliseconds)));
+                            this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessBatchCompleted"));
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        this.AppendLog(AppText.T("web.merge.analyzeAndProcessBatchStopped"));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessStopped"));
+                    }
+                    catch (Exception ex)
+                    {
+                        this.AppendLog(AppText.F("web.merge.analyzeAndProcessBatchError", ex.Message));
+                        this.CompleteProgress(AppText.T("web.progress.analyzeAndProcessBatchError"));
+                    }
+                }
+                finally
+                {
+                    this.SetBusy(false);
+                }
+            });
+        }
+
+        /// <summary>
         /// Alterna lo stato skip di un episodio
         /// </summary>
         /// <param name="index">Indice del record nella lista</param>
@@ -1218,6 +1423,50 @@ namespace RemuxForge.Web.Services
                 if (acquired)
                     this._audioWarmup.Release();
             }
+        }
+
+        /// <summary>
+        /// Analizza, quando necessario, e processa un record nell'ambito di un'operazione esclusiva già acquisita
+        /// </summary>
+        /// <param name="record">Record da analizzare e processare</param>
+        /// <param name="currentIndex">Indice one-based nel lotto per il progresso</param>
+        /// <param name="completed">Numero di record già completati nel lotto</param>
+        /// <returns>True se è stato richiesto lo stop</returns>
+        private bool AnalyzeAndMergeRecord(FileProcessingRecord record, int currentIndex, int completed)
+        {
+            bool needsAnalysis = record.Status == FileStatus.Pending || record.Status == FileStatus.Error;
+
+            if (!IsEligibleForAnalyzeAndProcess(record))
+            {
+                return this.IsStopRequested();
+            }
+
+            if (needsAnalysis)
+            {
+                this.UpdateProgress(record.SourceFileName, currentIndex, completed, 5, AppText.T("web.progress.analysis"), false, false);
+                using (this._pipeline.RetainMedia(record))
+                {
+                    this._pipeline.AnalyzeFile(record, this.OperationCancellationToken);
+                    this.NotifyRecordsChanged();
+
+                    // Un'analisi fallita o un record escluso non vanno processati
+                    if (record.Status != FileStatus.Analyzed || this.IsStopRequested())
+                    {
+                        return this.IsStopRequested();
+                    }
+
+                    this.UpdateProgress(record.SourceFileName, currentIndex, completed, 50, AppText.T("web.progress.merge"), false, false);
+                    this._pipeline.MergeFile(record, this.OperationCancellationToken);
+                    this.NotifyRecordsChanged();
+                }
+
+                return this.IsStopRequested();
+            }
+
+            this.UpdateProgress(record.SourceFileName, currentIndex, completed, 10, AppText.T("web.progress.merge"), false, false);
+            this._pipeline.MergeFile(record, this.OperationCancellationToken);
+            this.NotifyRecordsChanged();
+            return this.IsStopRequested();
         }
 
         /// <summary>
