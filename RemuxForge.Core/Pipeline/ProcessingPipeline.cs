@@ -28,6 +28,8 @@ namespace RemuxForge.Core.Pipeline
         /// </summary>
         private Options _opts;
 
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FileProcessingRecord, ProcessingPipeline> _fallbackPipelines = new();
+
         /// <summary>
         /// Servizio MKV tools per operazioni mkvmerge
         /// </summary>
@@ -130,6 +132,7 @@ namespace RemuxForge.Core.Pipeline
 
         private bool _isolatedPreparation;
         private System.Threading.CancellationToken _preparationCancellation;
+        private long _inheritedAnalysisStartTimestamp;
 
         #endregion
 
@@ -248,7 +251,10 @@ namespace RemuxForge.Core.Pipeline
                     if (!actual.SequenceEqual(expected, StringComparer.Ordinal))
                         throw new InvalidOperationException(AppText.F("remuxConfiguration.inventoryChanged", record.SourceFileName));
                 }
-                PipelineTrackSelectionResolver.Resolve(record, this._opts, source.Tracks, lang.Tracks, this._mkvService, this._codecPatterns, this._sourceAudioCodecPatterns);
+                bool hasFallback = this.TryGetFallback(record, out ProcessingPipeline fallback);
+                PipelineTrackSelectionResolver.Resolve(record, hasFallback ? fallback._opts : this._opts, source.Tracks, lang.Tracks,
+                    hasFallback ? fallback._mkvService : this._mkvService, hasFallback ? fallback._codecPatterns : this._codecPatterns,
+                    hasFallback ? fallback._sourceAudioCodecPatterns : this._sourceAudioCodecPatterns);
             }
         }
 
@@ -289,6 +295,7 @@ namespace RemuxForge.Core.Pipeline
                 lock (this._fileInfoCacheLock)
                 {
                     this._opts = candidate._opts;
+                    this._fallbackPipelines.Clear();
                     this._mkvService = candidate._mkvService;
                     this._frameSyncService = candidate._frameSyncService;
                     this._ffmpegPath = candidate._ffmpegPath;
@@ -313,6 +320,160 @@ namespace RemuxForge.Core.Pipeline
                 result.AddLog(LogSection.Config, LogLevel.Error, ex.Message);
             }
             return result;
+        }
+
+        private bool TryGetFallback(FileProcessingRecord record, out ProcessingPipeline fallback)
+        {
+            fallback = null;
+            if (record == null) return false;
+            if (record.AppliedFallbackOptions == null)
+            {
+                this._fallbackPipelines.Remove(record);
+                return false;
+            }
+            return this._fallbackPipelines.TryGetValue(record, out fallback);
+        }
+
+        private void AttachFallbackAssociation(FileProcessingRecord record, ProcessingPipeline fallback)
+        {
+            this._fallbackPipelines.Remove(record);
+            this._fallbackPipelines.Add(record, fallback);
+        }
+
+        /// <summary>Copia l'associazione fallback fra due record gestiti dalla stessa pipeline.</summary>
+        public bool CopyFallbackAssociation(FileProcessingRecord source, FileProcessingRecord target)
+        {
+            return this.CopyFallbackAssociation(this, source, target);
+        }
+
+        /// <summary>Trasferisce l'associazione fallback della pipeline sorgente su un clone gestito da questa pipeline.</summary>
+        public bool CopyFallbackAssociation(ProcessingPipeline sourcePipeline, FileProcessingRecord sourceRecord, FileProcessingRecord targetRecord)
+        {
+            if (targetRecord == null) return false;
+            ProcessingPipeline fallback = null;
+            if (sourcePipeline != null && sourceRecord != null && sourceRecord.AppliedFallbackOptions != null &&
+                sourcePipeline._fallbackPipelines.TryGetValue(sourceRecord, out fallback))
+            {
+                targetRecord.AppliedFallbackOptions = sourceRecord.AppliedFallbackOptions;
+                targetRecord.FallbackPresetName = sourceRecord.FallbackPresetName;
+                this.AttachFallbackAssociation(targetRecord, fallback);
+                return true;
+            }
+            this.RemoveFallbackAssociation(targetRecord);
+            return false;
+        }
+
+        /// <summary>Ricrea la pipeline fallback sul record con le opzioni primarie correnti della pipeline di configurazione.</summary>
+        public bool RefreshFallbackAssociation(ProcessingPipeline sourcePipeline, FileProcessingRecord sourceRecord, FileProcessingRecord targetRecord)
+        {
+            if (targetRecord == null) return false;
+            ProcessingPipeline unused = null;
+            if (sourcePipeline == null || sourceRecord == null || sourceRecord.AppliedFallbackOptions == null ||
+                !sourcePipeline._fallbackPipelines.TryGetValue(sourceRecord, out unused))
+            {
+                this.RemoveFallbackAssociation(targetRecord);
+                return false;
+            }
+            string presetName = this._opts.FrameSyncFallbackPresetName?.Trim() ?? "";
+            Options options = FrameSyncFallbackPresetResolver.Resolve(this._opts, AppSettingsService.Instance.GetRemuxPresets());
+            if (options == null)
+            {
+                this.RemoveFallbackAssociation(targetRecord);
+                return false;
+            }
+            ProcessingPipeline fallback = new ProcessingPipeline();
+            fallback.OnLogMessage += this.Log;
+            fallback.OnFileUpdated += current => this.OnFileUpdated?.Invoke(current);
+            fallback.OnAnalysisMediaReady += (current, tracks, token) => this.OnAnalysisMediaReady?.Invoke(current, tracks, token);
+            using (fallback.BeginIsolatedPreparation(fallback.Log, this._preparationCancellation))
+            {
+                if (!fallback.Initialize(options))
+                    throw new InvalidOperationException(AppText.F("framesync.fallback.initializationFailed", presetName));
+            }
+            targetRecord.AppliedFallbackOptions = fallback._opts;
+            targetRecord.FallbackPresetName = presetName;
+            this.AttachFallbackAssociation(targetRecord, fallback);
+            return true;
+        }
+
+        /// <summary>Rimuove l'associazione fallback e lo stato effimero applicato al record.</summary>
+        public void RemoveFallbackAssociation(FileProcessingRecord record)
+        {
+            if (record == null) return;
+            this._fallbackPipelines.Remove(record);
+            record.AppliedFallbackOptions = null;
+            record.FallbackPresetName = "";
+        }
+
+        private void AnalyzeFallback(FileProcessingRecord record, System.Threading.CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            FrameSyncResult frameSyncResult = record.FrameSyncResult;
+            long frameSyncTimeMs = record.FrameSyncTimeMs;
+            long analysisStart = record.AnalysisStartTimestamp;
+            string presetName = this._opts.FrameSyncFallbackPresetName.Trim();
+            ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Notice, AppText.F("framesync.fallback.start", presetName));
+            List<string> previousLog = new List<string>(record.AnalysisLog);
+            ProcessingPipeline fallback = new ProcessingPipeline();
+            bool restored = false;
+            bool fallbackApplied = false;
+            fallback.OnLogMessage += this.Log;
+            fallback.OnFileUpdated += current =>
+            {
+                current.FrameSyncResult = frameSyncResult;
+                current.FrameSyncTimeMs = frameSyncTimeMs;
+                current.AppliedFallbackOptions = fallback._opts;
+                current.FallbackPresetName = presetName;
+                fallbackApplied = true;
+                if (!restored)
+                {
+                    current.AnalysisLog.InsertRange(0, previousLog);
+                    restored = true;
+                }
+                this.OnFileUpdated?.Invoke(current);
+            };
+            fallback.OnAnalysisMediaReady += (current, tracks, token) => this.OnAnalysisMediaReady?.Invoke(current, tracks, token);
+            try
+            {
+                Options options = FrameSyncFallbackPresetResolver.Resolve(this._opts, AppSettingsService.Instance.GetRemuxPresets());
+                using (fallback.BeginIsolatedPreparation(fallback.Log, cancellationToken))
+                {
+                    if (!fallback.Initialize(options))
+                        throw new InvalidOperationException(AppText.F("framesync.fallback.initializationFailed", presetName));
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                this.AttachFallbackAssociation(record, fallback);
+                record.Status = FileStatus.Pending;
+                fallback._inheritedAnalysisStartTimestamp = analysisStart;
+                try
+                {
+                    fallback.AnalyzeFile(record, cancellationToken);
+                }
+                finally
+                {
+                    fallback._inheritedAnalysisStartTimestamp = 0;
+                }
+                if (record.AnalysisStartTimestamp != 0 || record.Status == FileStatus.Skipped)
+                {
+                    record.AnalysisStartTimestamp = 0;
+                    this.RemoveFallbackAssociation(record);
+                    this.OnFileUpdated?.Invoke(record);
+                }
+            }
+            catch (System.OperationCanceledException)
+            {
+                record.AnalysisStartTimestamp = 0;
+                this.RemoveFallbackAssociation(record);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                record.AnalysisStartTimestamp = 0;
+                if (!fallbackApplied || record.Status == FileStatus.Skipped)
+                    this.RemoveFallbackAssociation(record);
+                record.Fail(LogSection.FrameSync, ex.Message);
+                this.OnFileUpdated?.Invoke(record);
+            }
         }
 
         private static Options CloneInitializationOptions(Options options)
@@ -624,17 +785,27 @@ namespace RemuxForge.Core.Pipeline
                 foreach (RemuxPairTrackSelection selection in this._opts.ExplicitTrackSelection.Pairs) selections.Add(selection.PairKey, selection);
             foreach (FileProcessingRecord record in records)
             {
-                if (string.IsNullOrEmpty(record.LangFilePath)) continue;
-                RemuxPairTrackSelection selection = null;
-                if (this._opts.ExplicitTrackSelection != null && !selections.TryGetValue(RemuxPairTrackSelection.CreatePairKey(record.SourceFilePath, record.LangFilePath), out selection))
-                    throw new InvalidOperationException(AppText.F("remuxConfiguration.selectionMissingPairFile", record.SourceFilePath));
-                if (selection != null || !this._opts.SkipPairsWithoutSelectedLangTracks)
-                    record.ApplyTrackSelection(selection);
-                else
+                if (this.TryGetFallback(record, out ProcessingPipeline fallback))
                 {
-                    record.ExplicitTrackSelection = null;
-                    this.RefreshTrackSelectionEligibility(record);
+                    fallback.ApplyTrackSelections(new[] { record });
+                    continue;
                 }
+                this.ApplyTrackSelection(record, selections);
+            }
+        }
+
+        private void ApplyTrackSelection(FileProcessingRecord record, Dictionary<string, RemuxPairTrackSelection> selections)
+        {
+            if (string.IsNullOrEmpty(record.LangFilePath)) return;
+            RemuxPairTrackSelection selection = null;
+            if (this._opts.ExplicitTrackSelection != null && !selections.TryGetValue(RemuxPairTrackSelection.CreatePairKey(record.SourceFilePath, record.LangFilePath), out selection))
+                throw new InvalidOperationException(AppText.F("remuxConfiguration.selectionMissingPairFile", record.SourceFilePath));
+            if (selection != null || !this._opts.SkipPairsWithoutSelectedLangTracks)
+                record.ApplyTrackSelection(selection);
+            else
+            {
+                record.ExplicitTrackSelection = null;
+                this.RefreshTrackSelectionEligibility(record);
             }
         }
 
@@ -642,6 +813,8 @@ namespace RemuxForge.Core.Pipeline
         /// Chiamare dopo Apply; false indica skip (anche manuale), non mancato matching.</summary>
         public bool RefreshTrackSelectionEligibility(FileProcessingRecord record)
         {
+            if (this.TryGetFallback(record, out ProcessingPipeline fallback))
+                return fallback.RefreshTrackSelectionEligibility(record);
             if (record.Status == FileStatus.Skipped && !record.SkippedByTrackSelection) return false;
             if (this._opts.SkipPairsWithoutSelectedLangTracks && this._needsMerge &&
                 record.ExplicitTrackSelection == null && !string.IsNullOrEmpty(record.LangFilePath))
@@ -663,6 +836,8 @@ namespace RemuxForge.Core.Pipeline
         /// <returns>Riferimento da rilasciare con Dispose dopo l'elaborazione</returns>
         public IDisposable RetainMedia(FileProcessingRecord record)
         {
+            if (this.TryGetFallback(record, out ProcessingPipeline fallback))
+                return fallback.RetainMedia(record);
             return NormalizedMediaStore.Instance.AcquirePair(record.SourceFilePath, this._needsMerge ? record.LangFilePath : "", false, this._opts.MkvMergePath);
         }
 
@@ -675,13 +850,18 @@ namespace RemuxForge.Core.Pipeline
         {
             if (this._isolatedPreparation) throw new InvalidOperationException(AppText.T("remuxConfiguration.preparationAnalysisForbidden"));
             cancellationToken.ThrowIfCancellationRequested();
+            if (record.Status != FileStatus.Pending && record.Status != FileStatus.Error)
+                return;
+            this.RemoveFallbackAssociation(record);
+            record.AnalysisStartTimestamp = 0;
             if (!this.RefreshTrackSelectionEligibility(record))
             {
                 this.OnFileUpdated?.Invoke(record);
                 return;
             }
             if (record.SkippedByTrackSelection) return;
-            PipelineAnalysisCoordinator coordinator = new PipelineAnalysisCoordinator(this._opts, this._needsMerge, this._ffmpegPath, this._frameSyncService, this._trackMapper, this._diagnosticsWriter, this.GetCachedFileInfo, this.SetupLogRedirect, this.ClearLogRedirect, this.OnFileUpdated, this.BuildMergeCommand, this._toolPathResolver);
+            long analysisStartTimestamp = this._inheritedAnalysisStartTimestamp;
+            PipelineAnalysisCoordinator coordinator = new PipelineAnalysisCoordinator(this._opts, this._needsMerge, this._ffmpegPath, this._frameSyncService, this._trackMapper, this._diagnosticsWriter, this.GetCachedFileInfo, this.SetupLogRedirect, this.ClearLogRedirect, this.OnFileUpdated, this.BuildMergeCommand, this._toolPathResolver, analysisStartTimestamp);
             if (this.OnAnalysisMediaReady != null)
             {
                 coordinator.MediaReady = (current, language, cancellation) =>
@@ -694,11 +874,15 @@ namespace RemuxForge.Core.Pipeline
             {
                 coordinator.AnalyzeFile(record, cancellationToken);
                 this._ffmpegPath = coordinator.FfmpegPath;
+                if (coordinator.FrameSyncInconclusive && !string.IsNullOrWhiteSpace(this._opts.FrameSyncFallbackPresetName))
+                    this.AnalyzeFallback(record, cancellationToken);
             }
             catch (System.OperationCanceledException)
             {
+                this.RemoveFallbackAssociation(record);
                 if (record != null)
                 {
+                    record.AnalysisStartTimestamp = 0;
                     record.RestoreAfterCancelledAnalysis();
                     this.OnFileUpdated?.Invoke(record);
                 }
@@ -717,6 +901,11 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record del file</param>
         public void BuildMergeCommand(FileProcessingRecord record)
         {
+            if (this.TryGetFallback(record, out ProcessingPipeline fallback))
+            {
+                fallback.BuildMergeCommand(record);
+                return;
+            }
             if (!this.RefreshTrackSelectionEligibility(record))
             {
                 record.MergeCommand = "";
@@ -733,6 +922,11 @@ namespace RemuxForge.Core.Pipeline
         public void ProcessFile(FileProcessingRecord record, System.Threading.CancellationToken cancellationToken = default)
         {
             if (this._isolatedPreparation) throw new InvalidOperationException(AppText.T("remuxConfiguration.preparationOutputForbidden"));
+            if (this.TryGetFallback(record, out ProcessingPipeline fallback))
+            {
+                fallback.ProcessFile(record, cancellationToken);
+                return;
+            }
             if (!this.RefreshTrackSelectionEligibility(record))
             {
                 this.OnFileUpdated?.Invoke(record);
@@ -867,6 +1061,11 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="record">Record da aggiornare</param>
         public void RecalculateDelays(FileProcessingRecord record)
         {
+            if (this.TryGetFallback(record, out ProcessingPipeline fallback))
+            {
+                fallback.RecalculateDelays(record);
+                return;
+            }
             record.AudioDelayApplied = record.SyncOffsetMs + this._opts.AudioDelay + record.ManualAudioDelayMs;
             record.SubDelayApplied = record.SyncOffsetMs + this._opts.SubtitleDelay + record.ManualSubDelayMs;
         }

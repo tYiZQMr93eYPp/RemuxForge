@@ -131,6 +131,8 @@ namespace RemuxForge.Web.Services
 
         private void ResetIncompatibleSynchronization()
         {
+            if (!this.Options.FrameSync)
+                this.Options.FrameSyncFallbackPresetName = "";
             if (this.Options.FrameSync || this.Options.DeepAnalysis)
             {
                 this.Options.AudioDelay = 0;

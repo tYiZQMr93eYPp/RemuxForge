@@ -649,6 +649,10 @@ namespace RemuxForge.Core.Models
                     {
                         options.EncodingProfileName = value;
                     }
+                    else if (key == "framesync-fallback-preset")
+                    {
+                        options.FrameSyncFallbackPresetName = value.Trim();
+                    }
                     i += 2;
                 }
             }
@@ -692,6 +696,7 @@ namespace RemuxForge.Core.Models
                 key == "audio-peak-target-db" ||
                 key == "audio-gain-db" ||
                 key == "mkv" || key == "mkvmerge-path" ||
+                key == "framesync-fallback-preset" ||
                 key == "ep" || key == "encoding-profile";
         }
 
@@ -1094,6 +1099,8 @@ namespace RemuxForge.Core.Models
         /// Scrive diagnostica JSON per il frame-sync (--framesync-diagnostics)
         /// </summary>
         public bool FrameSyncDiagnostics { get; set; }
+
+        public string FrameSyncFallbackPresetName { get; set; } = "";
 
         public bool PreferEnglishSourceAudio { get; set; }
 

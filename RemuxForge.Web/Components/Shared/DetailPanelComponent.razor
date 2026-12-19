@@ -38,8 +38,8 @@
         }
         else
         {
-            bool filterAudio = Options.PreferEnglishSourceAudio || Options.KeepSourceAudioLangs.Count > 0 || Options.KeepSourceAudioCodec.Count > 0;
-            bool filterSub = Options.KeepSourceSubtitleLangs.Count > 0;
+            bool filterAudio = EffectiveOptions.PreferEnglishSourceAudio || EffectiveOptions.KeepSourceAudioLangs.Count > 0 || EffectiveOptions.KeepSourceAudioCodec.Count > 0;
+            bool filterSub = EffectiveOptions.KeepSourceSubtitleLangs.Count > 0;
             bool hasImportedTracks = Record.ImportedAudioTracks.Count > 0 || Record.ImportedSubTracks.Count > 0;
             bool hasFinalTrackPlan = hasImportedTracks || filterAudio || filterSub;
             List<AudioTrackProcessingPlan> audioPlans = Record.AudioProcessingPreview != null ? Record.AudioProcessingPreview.GetAllTracks() : new List<AudioTrackProcessingPlan>();
@@ -77,11 +77,11 @@
                         }
                         @if (hasImportedTracks)
                         {
-                            @TrackGroup(AppText.T("web.detail.importTracks"), _builder.FormatImportedAudioTrackList(Record.ImportedAudioTracks, Record.AudioProcessingPreview, Options), Utils.FormatTrackList(Record.ImportedSubTracks))
+                            @TrackGroup(AppText.T("web.detail.importTracks"), _builder.FormatImportedAudioTrackList(Record.ImportedAudioTracks, Record.AudioProcessingPreview, EffectiveOptions), Utils.FormatTrackList(Record.ImportedSubTracks))
                         }
                         @if (hasFinalTrackPlan)
                         {
-                            @TrackGroup(AppText.T("web.detail.finalResult"), _builder.FormatResultAudioTrackList(Record, Options, filterAudio), Utils.FormatResultTrackList(Record.SourceSubTracks, Record.KeptSourceSubIds, Record.ImportedSubTracks, "", filterSub))
+                            @TrackGroup(AppText.T("web.detail.finalResult"), _builder.FormatResultAudioTrackList(Record, EffectiveOptions, filterAudio), Utils.FormatResultTrackList(Record.SourceSubTracks, Record.KeptSourceSubIds, Record.ImportedSubTracks, "", filterSub))
                         }
                     </div>
                 </RadzenPanel>
@@ -93,7 +93,7 @@
                             @for (int i = 0; i < audioPlans.Count; i++)
                             {
                                 AudioTrackProcessingPlan plan = audioPlans[i];
-                                string summary = _builder.FormatAudioProcessingSummary(plan, Options, true);
+                                string summary = _builder.FormatAudioProcessingSummary(plan, EffectiveOptions, true);
                                 <div class="detail-card">
                                     <div class="detail-card-title">@((plan.IsSource ? "SRC" : "LANG") + " · " + AppText.T("web.detail.trackLabel") + " " + plan.Track.Id)</div>
                                     <div class="detail-card-text">@(!string.IsNullOrEmpty(summary) ? summary : AppText.T("web.detail.audioNoRender"))</div>
@@ -280,6 +280,7 @@
     /// Opzioni correnti per calcolare il processing audio visualizzato
     /// </summary>
     [Parameter] public Options Options { get; set; }
+    private Options EffectiveOptions => this.Record?.AppliedFallbackOptions ?? this.Options;
 
     /// <summary>
     /// Modulo JavaScript condiviso per la clipboard
@@ -405,7 +406,7 @@
     /// </summary>
     private bool IsFrameSyncVerification()
     {
-        return this.Options != null && this.Options.FrameSync && !this.Options.DeepAnalysis;
+        return this.EffectiveOptions != null && this.EffectiveOptions.FrameSync && !this.EffectiveOptions.DeepAnalysis;
     }
 
     /// <summary>
@@ -413,7 +414,7 @@
     /// </summary>
     private bool DeepAnalysisDiagnosticsEnabled()
     {
-        return PipelineDiagnosticsWriter.IsDeepAnalysisDiagnosticsEnabled(this.Options);
+        return PipelineDiagnosticsWriter.IsDeepAnalysisDiagnosticsEnabled(this.EffectiveOptions);
     }
 
     /// <summary>
@@ -440,7 +441,7 @@
     /// </summary>
     private string BuildDetail()
     {
-        return this._builder.Build(this.Record, this.Options);
+        return this._builder.Build(this.Record, this.EffectiveOptions);
     }
 
     /// <summary>

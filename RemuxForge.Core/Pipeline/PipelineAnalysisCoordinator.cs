@@ -92,6 +92,8 @@ namespace RemuxForge.Core.Pipeline
 
         #region Costruttore
 
+        private readonly long _analysisStartTimestamp;
+
         /// <summary>
         /// Inizializza il coordinatore con i servizi e i callback necessari all'analisi
         /// </summary>
@@ -107,7 +109,8 @@ namespace RemuxForge.Core.Pipeline
         /// <param name="fileUpdated">Callback per notificare l'aggiornamento del record</param>
         /// <param name="buildMergeCommand">Callback per rigenerare il comando di merge</param>
         /// <param name="toolPathResolver">Resolver degli strumenti esterni, oppure null per usare la configurazione applicativa</param>
-        public PipelineAnalysisCoordinator(Options opts, bool needsMerge, string ffmpegPath, FrameSyncService frameSyncService, PipelineTrackMapper trackMapper, PipelineDiagnosticsWriter diagnosticsWriter, Func<string, MkvFileInfo> fileInfoProvider, Action<FileProcessingRecord> setupLogRedirect, Action clearLogRedirect, Action<FileProcessingRecord> fileUpdated, Action<FileProcessingRecord> buildMergeCommand, ToolPathResolverService toolPathResolver = null)
+        /// <param name="analysisStartTimestamp">Timestamp condiviso dell'analisi primaria, zero per usare l'ora corrente</param>
+        public PipelineAnalysisCoordinator(Options opts, bool needsMerge, string ffmpegPath, FrameSyncService frameSyncService, PipelineTrackMapper trackMapper, PipelineDiagnosticsWriter diagnosticsWriter, Func<string, MkvFileInfo> fileInfoProvider, Action<FileProcessingRecord> setupLogRedirect, Action clearLogRedirect, Action<FileProcessingRecord> fileUpdated, Action<FileProcessingRecord> buildMergeCommand, ToolPathResolverService toolPathResolver = null, long analysisStartTimestamp = 0)
         {
             this._opts = opts;
             this._needsMerge = needsMerge;
@@ -122,6 +125,7 @@ namespace RemuxForge.Core.Pipeline
             this._buildMergeCommand = buildMergeCommand;
             this._toolPathResolver = toolPathResolver ?? new ToolPathResolverService(AppSettingsService.Instance.ConfigFolder);
             this._timingResolver = new VideoTimingResolver(this._toolPathResolver);
+            this._analysisStartTimestamp = analysisStartTimestamp;
         }
 
         #endregion
@@ -130,6 +134,8 @@ namespace RemuxForge.Core.Pipeline
 
         /// <summary>Notifica i media disponibili prima dell'analisi temporale</summary>
         public Action<FileProcessingRecord, MkvFileInfo, CancellationToken> MediaReady { get; set; }
+
+        public bool FrameSyncInconclusive { get; private set; }
 
         /// <summary>
         /// Restituisce il percorso di ffmpeg attualmente risolto
@@ -224,7 +230,7 @@ namespace RemuxForge.Core.Pipeline
 
             // Pulisce gli esiti derivati per evitare di riutilizzare risultati di un tentativo precedente
             record.ResetDerivedState();
-            record.AnalysisStartTimestamp = Stopwatch.GetTimestamp();
+            record.AnalysisStartTimestamp = this._analysisStartTimestamp > 0 ? this._analysisStartTimestamp : Stopwatch.GetTimestamp();
 
             // Associa il log al record corrente per conservare il contesto dell'analisi
             this._setupLogRedirect(record);
@@ -499,6 +505,11 @@ namespace RemuxForge.Core.Pipeline
 
             if (frameSyncOffset != int.MinValue && !frameSyncAccepted)
             {
+                if (record.FrameSyncResult != null)
+                {
+                    // Il servizio ha prodotto un offset, ma le soglie correnti lo rifiutano: è comunque un esito non conclusivo
+                    record.FrameSyncResult.CanFallback = true;
+                }
                 if (record.FrameSyncResult != null && string.IsNullOrEmpty(record.FrameSyncResult.FailureReason))
                 {
                     if (record.FrameSyncResult.Initial == null || !record.FrameSyncResult.Initial.Success)
@@ -540,6 +551,10 @@ namespace RemuxForge.Core.Pipeline
             }
             else
             {
+                run.CancellationToken.ThrowIfCancellationRequested();
+                this.FrameSyncInconclusive = record.FrameSyncResult?.CanFallback == true;
+                if (this.FrameSyncInconclusive && !string.IsNullOrWhiteSpace(this._opts.FrameSyncFallbackPresetName))
+                    return true;
                 ConsoleHelper.Write(LogSection.FrameSync, LogLevel.Error, AppText.T("framesync.pipeline.failed"));
                 ConsoleHelper.Progress(LogSection.FrameSync, 76, AppText.T("framesync.pipeline.inconclusive"));
                 return this.FailAndFinalizeRecord(record, AppText.T("framesync.pipeline.failureReason"), true);
