@@ -845,6 +845,10 @@ namespace RemuxForge.Web.Components.Pages
             {
                 if (key == "F2")
                     this.ShowConfig();
+                else if (key == "F3")
+                    this.DoAnalyzeAndMergeSelected();
+                else if (key == "F4")
+                    this.DoAnalyzeAndMergeAll();
                 else if (key == "F5")
                     await this.DoScanAsync();
                 else if (key == "F6")
@@ -2107,6 +2111,51 @@ namespace RemuxForge.Web.Components.Pages
         }
 
         /// <summary>
+        /// Analizza e processa tutti gli episodi pendenti, in errore o analizzati
+        /// </summary>
+        private void DoAnalyzeAndMergeAll()
+        {
+            if (this._currentCardId != Options.MODE_REMUX)
+                return;
+
+            if (!this.Orchestrator.IsBusy)
+            {
+                this.Orchestrator.AnalyzeAndMergeAll();
+            }
+            else
+            {
+                this.Orchestrator.Log(AppText.T("web.log.analyzeAndProcessBatchBusy"));
+            }
+        }
+
+        /// <summary>
+        /// Analizza e processa l'episodio o la selezione corrente
+        /// </summary>
+        private void DoAnalyzeAndMergeSelected()
+        {
+            if (this._currentCardId != Options.MODE_REMUX)
+                return;
+
+            List<int> selectedIndices = this.GetActionSelectionIndices();
+            if (!this.Orchestrator.IsBusy && selectedIndices.Count > 1)
+            {
+                this.Orchestrator.AnalyzeAndMergeFiles(selectedIndices);
+            }
+            else if (!this.Orchestrator.IsBusy && selectedIndices.Count == 1)
+            {
+                this.Orchestrator.AnalyzeAndMergeFile(selectedIndices[0]);
+            }
+            else if (this.Orchestrator.IsBusy)
+            {
+                this.Orchestrator.Log(AppText.T("web.log.analyzeAndProcessBusy"));
+            }
+            else
+            {
+                this.Orchestrator.Log(AppText.T("web.log.selectEpisodeAnalyzeAndProcess"));
+            }
+        }
+
+        /// <summary>
         /// Richiede stop cooperativo dell'operazione corrente
         /// </summary>
         private void DoStop()
@@ -2390,6 +2439,16 @@ namespace RemuxForge.Web.Components.Pages
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.analyzeAll"), "F7", "travel_explore", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoAnalyzeAll)
             {
                 ToolbarOrder = 30
+            });
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.analyzeAndProcessSelected"), "F3", "play_arrow", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoAnalyzeAndMergeSelected)
+            {
+                ToolbarLabel = AppText.T("web.status.analyzeAndProcess"),
+                ToolbarOrder = 35
+            });
+            commands.Add(new UiCommandDefinition(AppText.T("web.menu.analyzeAndProcessAll"), "F4", "done_all", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoAnalyzeAndMergeAll)
+            {
+                ToolbarLabel = AppText.T("web.status.analyzeAndProcessAll"),
+                ToolbarOrder = 36
             });
             commands.Add(new UiCommandDefinition(AppText.T("web.menu.skipUnskip"), "F8", "skip_next", allSurfaces, UiCommandMenuSection.Actions, busy, this.DoToggleSkip)
             {
