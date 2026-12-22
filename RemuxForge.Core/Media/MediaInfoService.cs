@@ -20,7 +20,7 @@ namespace RemuxForge.Core.Media
         /// <summary>
         /// Timeout rapido per letture puntuali MediaInfo
         /// </summary>
-        private const int QUICK_QUERY_TIMEOUT_MS = 3000;
+        private const int QUICK_QUERY_TIMEOUT_MS = 30000;
 
         /// <summary>
         /// Timeout massimo per report MediaInfo completi
